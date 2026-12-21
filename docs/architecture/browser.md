@@ -184,6 +184,14 @@ contradict it. `navigator.userAgentData` keeps the Chromium values. `userAgent: 
 session's User-Agent on the tab again. The saved browser state keeps the value, and a saved value
 that is not printable ASCII is dropped. The identity scenario checks a phone User-Agent on one tab,
 the default identity on another tab at the same time, and the reset.
+The user sets the same value from the page menu: "User-Agent…" opens a dialog with Default (`null`),
+iPhone Safari, Android Chrome, Desktop Chrome and Custom presets
+(`packages/ui/src/features/browser/BrowserUserAgentDialog.tsx`). The menu item shows the preset name
+while the tab has a User-Agent. The renderer calls `browser:set-tab-user-agent`, and
+`BrowserHost.setUserAgent` runs the same environment change as `set_environment`, then reloads the
+tab so the page reads the new value. On a joined server the call goes to
+`POST /v1/browser/user-agent`, behind the optional capability `browser-user-agent` (protocol 10). The
+desktop, the detached browser window and the web client hide the item when the host does not have it.
 The tab preload (`src/preload/browser-page.ts`) makes page values agree with Chrome: the outer size,
 the screen position, `window.chrome` and the passkey dialog. It also makes `window.print()` do
 nothing in each window that it installs in: the page, a frame that loads, and a blank frame that the

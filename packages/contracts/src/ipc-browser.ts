@@ -380,6 +380,7 @@ export interface BrowserWindowModel {
   canCloseTabs: boolean;
   liveViewTabId: string | null;
   liveViewClipboard: boolean;
+  canSetUserAgent: boolean;
   shortcuts: "mac" | "pc" | null;
 }
 
@@ -392,6 +393,7 @@ export type BrowserWindowAction =
   | { type: "reopen" }
   | { type: "reload"; tabId: string }
   | { type: "stop"; tabId: string }
+  | { type: "set-user-agent"; tabId: string; userAgent: string | null }
   | { type: "navigate"; tabId: string; direction: BrowserNavigationDirection }
   | { type: "open-address"; url: string; tabId?: string | undefined };
 
@@ -423,6 +425,11 @@ export interface BrowserLocalSignInResult {
 }
 
 export type BrowserNavigationDirection = "back" | "forward";
+
+export interface BrowserTabUserAgentInput {
+  tabId: string;
+  userAgent: string | null;
+}
 
 export type BrowserNavigateInput =
   | { tabId: string; direction: BrowserNavigationDirection }
