@@ -129,6 +129,7 @@ const windowModel = {
   canCloseTabs: true,
   liveViewTabId: null,
   liveViewClipboard: false,
+  canSetUserAgent: true,
   shortcuts: "mac",
 } satisfies BrowserWindowModel;
 

@@ -162,6 +162,7 @@ export function decodeBrowserWindowModel(value: unknown): BrowserWindowModel | n
     canCloseTabs: requiredBoolean(model, "canCloseTabs"),
     liveViewTabId: nullableString(model, "liveViewTabId"),
     liveViewClipboard: requiredBoolean(model, "liveViewClipboard"),
+    canSetUserAgent: requiredBoolean(model, "canSetUserAgent"),
     shortcuts,
   };
 }
