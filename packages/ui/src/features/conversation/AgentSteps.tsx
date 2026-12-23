@@ -13,6 +13,7 @@ import { useTurnDuration } from "./RunGroup";
 import { type TraceKeyboard, TraceWaterfallDialog } from "./TraceWaterfall";
 
 const STEPS_MAX_HEIGHT = 220;
+const FOLLOW_DISTANCE = 24;
 
 const MEMORY_ACTION_LABEL = {
   saved: "chat.steps.saved",
@@ -29,28 +30,42 @@ export function AgentStepList(props: {
 }) {
   const { t } = useText();
   const [contentHeight, setContentHeight] = createSignal(0);
+  let viewport: HTMLElement | undefined;
   let content: HTMLOListElement | undefined;
+  let following = true;
+  let lastTop = 0;
+  const showNewest = () => {
+    if (viewport && props.live && following) viewport.scrollTop = viewport.scrollHeight;
+  };
+  const updateFollowing = (element: HTMLElement) => {
+    const { scrollTop, scrollHeight, clientHeight } = element;
+    const remaining = scrollHeight - scrollTop - clientHeight;
+    if (scrollTop < lastTop) following = remaining <= 1;
+    else if (remaining < FOLLOW_DISTANCE) following = true;
+    lastTop = scrollTop;
+  };
   onSettled(() => {
     const element = content;
     if (!element) return;
-    const observer = new ResizeObserver(() => setContentHeight(element.offsetHeight));
+    const observer = new ResizeObserver(() => {
+      setContentHeight(element.offsetHeight);
+      showNewest();
+    });
     observer.observe(element);
     return () => observer.disconnect();
   });
-  const capped = () => contentHeight() > STEPS_MAX_HEIGHT;
-  const scrolls = () => !props.live && capped();
-  const offset = () => (props.live && capped() ? STEPS_MAX_HEIGHT - contentHeight() : 0);
+  const scrolls = () => contentHeight() > STEPS_MAX_HEIGHT;
   return (
     <section
+      ref={viewport}
       id={props.id}
       class="agent-steps-viewport"
       aria-label={t("chat.steps.list")}
-      data-capped={capped() ? "" : undefined}
-      data-live={props.live ? "" : undefined}
       data-scrolls={scrolls() ? "" : undefined}
       tabindex={scrolls() ? 0 : undefined}
+      onScroll={(event) => updateFollowing(event.currentTarget)}
     >
-      <ol ref={content} class="agent-steps-list" style={{ transform: `translateY(${offset()}px)` }}>
+      <ol ref={content} class="agent-steps-list">
         <For each={props.steps} keyed={(step) => step.id}>
           {(step, index) => (
             <li
