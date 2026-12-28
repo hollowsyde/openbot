@@ -28,7 +28,7 @@ import { showOverlaysOnAllKwinDesktops } from "./linux-kwin-overlay";
 import { forceActivateX11Window } from "./linux-x11-activation";
 import { setX11InputShape } from "./linux-x11-input-shape";
 import { keepPanelStationary } from "./mac-panel-activation";
-import { showPanelPicture } from "./mac-panel-picture";
+import { type PanelPicture, showPanelPicture } from "./mac-panel-picture";
 import { letPointerThrough, type PointerForwardingGate } from "./pointer-forwarding-gate";
 import { sendToRenderer } from "./renderer-ipc";
 import type { WindowsTopmostKeeper } from "./windows-topmost-keeper";
@@ -290,24 +290,33 @@ export class AgentDockWindowController {
     if (entry.resizing) return;
     entry.resizing = true;
     const { window } = entry;
-    const kept = sharedArea(window.getBounds(), bounds);
-    const image = await beforeDeadline(window.webContents.capturePage(kept));
-    if (window.isDestroyed()) return;
-    const picture = image && showPanelPicture(window, image, kept, this.#presentation?.edge ?? "right");
-    if (picture) await this.#painted(window);
-    if (window.isDestroyed()) return;
-    picture?.hidePage();
-    window.setBounds(bounds, false);
-    if (picture) {
+    let picture: PanelPicture | null = null;
+    try {
+      const kept = sharedArea(window.getBounds(), bounds);
+      const image = await beforeDeadline(window.webContents.capturePage(kept));
+      if (window.isDestroyed()) return;
+      picture = image && showPanelPicture(window, image, kept, this.#presentation?.edge ?? "right");
+      if (picture) await this.#painted(window);
+      if (window.isDestroyed() || !this.#belongsAt(entry, bounds)) return;
+      picture?.hidePage();
+      window.setBounds(bounds, false);
+      if (!picture) return;
       await this.#painted(window);
       picture.showPage();
       await this.#painted(window);
-      picture.remove();
+    } catch (error) {
+      if (!window.isDestroyed()) logger.warn("Unable to resize the agent dock:", toLogValue(error));
+    } finally {
+      entry.resizing = false;
+      picture?.showPage();
+      picture?.remove();
+      if (!window.isDestroyed() && !this.#belongsAt(entry, bounds)) this.#fit(entry, entry.extent ?? null);
     }
-    entry.resizing = false;
+  }
+
+  #belongsAt(entry: DockWindow, bounds: Rectangle): boolean {
     const display = this.#displayOf(entry);
-    if (window.isDestroyed() || !display) return;
-    if (!isDeepStrictEqual(this.#placedBounds(entry, display), bounds)) this.#fit(entry, entry.extent ?? null);
+    return !display || isDeepStrictEqual(this.#placedBounds(entry, display), bounds);
   }
 
   async #painted(window: BrowserWindow): Promise<void> {

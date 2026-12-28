@@ -9,6 +9,7 @@ const VIEW_MAX_X_MARGIN = 1 << 2;
 const VIEW_MIN_Y_MARGIN = 1 << 3;
 const VIEW_MAX_Y_MARGIN = 1 << 5;
 const WINDOW_ABOVE = 1;
+let missingPageReported = false;
 
 function commitTogether(objc: ObjcRuntime, change: () => void): void {
   const transaction = objc.getClass("CATransaction");
@@ -42,16 +43,23 @@ export function showPanelPicture(
       objc.sendPointerAt(views, objc.sel("objectAtIndex:"), index),
     ).find((view) => objc.classNameOf(view) === PAGE_VIEW_CLASS);
     if (!page) {
-      logger.warn("The panel window has no page view.");
+      if (!missingPageReported) logger.warn("The panel window has no page view.");
+      missingPageReported = true;
       return null;
     }
     const png = picture.toPNG();
-    const data = objc.sendBytes(objc.getClass("NSData"), objc.sel("dataWithBytes:length:"), png, png.length);
+    const data = objc.sendBytes(
+      objc.sendPointer(objc.getClass("NSData"), objc.sel("alloc")),
+      objc.sel("initWithBytes:length:"),
+      png,
+      png.length,
+    );
     const image = objc.sendWithPointer(
       objc.sendPointer(objc.getClass("NSImage"), objc.sel("alloc")),
       objc.sel("initWithData:"),
       data,
     );
+    objc.sendVoid(data, objc.sel("release"));
     if (!image) return null;
     const [, windowHeight = 0] = window.getContentSize();
     const view = objc.sendRect(
@@ -72,10 +80,13 @@ export function showPanelPicture(
     commitTogether(objc, () =>
       objc.sendPlaced(root, objc.sel("addSubview:positioned:relativeTo:"), view, WINDOW_ABOVE, page),
     );
+    let removed = false;
     return {
       hidePage: () => setPageOpacity(0),
       showPage: () => setPageOpacity(1),
       remove: () => {
+        if (removed) return;
+        removed = true;
         if (!window.isDestroyed()) commitTogether(objc, () => objc.sendVoid(view, objc.sel("removeFromSuperview")));
         objc.sendVoid(view, objc.sel("release"));
       },
