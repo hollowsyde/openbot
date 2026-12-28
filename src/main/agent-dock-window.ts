@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import type {
   AgentDockAction,
@@ -27,6 +28,7 @@ import { showOverlaysOnAllKwinDesktops } from "./linux-kwin-overlay";
 import { forceActivateX11Window } from "./linux-x11-activation";
 import { setX11InputShape } from "./linux-x11-input-shape";
 import { keepPanelStationary } from "./mac-panel-activation";
+import { showPanelPicture } from "./mac-panel-picture";
 import { letPointerThrough, type PointerForwardingGate } from "./pointer-forwarding-gate";
 import { sendToRenderer } from "./renderer-ipc";
 import type { WindowsTopmostKeeper } from "./windows-topmost-keeper";
@@ -37,6 +39,9 @@ const AGENT_DOCK_WINDOW_SIZE = { width: 502, height: 640 } as const;
 
 const DOCK_REOPEN_MAX = 3;
 const DOCK_REOPEN_WINDOW_MS = 60_000;
+const RESIZE_STEP_DEADLINE_MS = 250;
+const RESIZE_PAINT_FRAMES = 30;
+const PRESENTED_FRAMES = 4;
 
 export type AgentDockSendAction = Extract<AgentDockAction, { type: "send" | "start-thread" }>;
 
@@ -69,6 +74,7 @@ interface DockWindow {
   shape?: AgentDockInputRect[];
   extent?: AgentDockExtent | null;
   reportedExtent?: AgentDockExtent | null;
+  resizing?: boolean;
   interactive?: boolean;
   keyboard?: boolean;
   inputShapeTimer?: ReturnType<typeof setTimeout> | undefined;
@@ -275,7 +281,38 @@ export class AgentDockWindowController {
     const display = this.#displayOf(entry);
     if (!display) return;
     const bounds = this.#placedBounds(entry, display);
-    if (!isDeepStrictEqual(entry.window.getBounds(), bounds)) entry.window.setBounds(bounds, false);
+    if (isDeepStrictEqual(entry.window.getBounds(), bounds)) return;
+    if (this.#options.windowKind === "panel" && entry.window.isVisible()) void this.#resizeBehindPicture(entry, bounds);
+    else entry.window.setBounds(bounds, false);
+  }
+
+  async #resizeBehindPicture(entry: DockWindow, bounds: Rectangle): Promise<void> {
+    if (entry.resizing) return;
+    entry.resizing = true;
+    const { window } = entry;
+    const kept = sharedArea(window.getBounds(), bounds);
+    const image = await beforeDeadline(window.webContents.capturePage(kept));
+    if (window.isDestroyed()) return;
+    const picture = image && showPanelPicture(window, image, kept, this.#presentation?.edge ?? "right");
+    if (picture) await this.#painted(window);
+    if (window.isDestroyed()) return;
+    picture?.hidePage();
+    window.setBounds(bounds, false);
+    if (picture) {
+      await this.#painted(window);
+      picture.showPage();
+      await this.#painted(window);
+      picture.remove();
+    }
+    entry.resizing = false;
+    const display = this.#displayOf(entry);
+    if (window.isDestroyed() || !display) return;
+    if (!isDeepStrictEqual(this.#placedBounds(entry, display), bounds)) this.#fit(entry, entry.extent ?? null);
+  }
+
+  async #painted(window: BrowserWindow): Promise<void> {
+    if (window.isDestroyed()) return;
+    await beforeDeadline(window.webContents.executeJavaScript(paintedAt(window.getBounds(), this.#zoom())));
   }
 
   #applyShape(entry: DockWindow): void {
@@ -611,6 +648,36 @@ export class AgentDockWindowController {
       sendToRenderer(main, IPC_ENDPOINTS.agentDock.action, { type: "open-chat", serverId, seat: null });
     }
   }
+}
+
+function beforeDeadline<T>(work: Promise<T>): Promise<T | null> {
+  return Promise.race([work.catch(() => null), delay(RESIZE_STEP_DEADLINE_MS, null)]);
+}
+
+function sharedArea(from: Rectangle, to: Rectangle): Rectangle {
+  const x = Math.max(from.x, to.x);
+  const y = Math.max(from.y, to.y);
+  return {
+    x: x - from.x,
+    y: y - from.y,
+    width: Math.max(0, Math.min(from.x + from.width, to.x + to.width) - x),
+    height: Math.max(0, Math.min(from.y + from.height, to.y + to.height) - y),
+  };
+}
+
+function paintedAt({ width, height }: Rectangle, zoom: number): string {
+  return `new Promise((done) => {
+    let left = ${RESIZE_PAINT_FRAMES};
+    let shown = 0;
+    const fits = () => Math.abs(innerWidth * ${zoom} - ${width}) < 2 && Math.abs(innerHeight * ${zoom} - ${height}) < 2;
+    const check = () => {
+      left -= 1;
+      if (fits()) shown += 1;
+      if (left > 0 && shown <= ${PRESENTED_FRAMES}) requestAnimationFrame(check);
+      else done(true);
+    };
+    check();
+  })`;
 }
 
 function agentDockWindowHeight(display: Pick<Display, "workArea">, zoom: number): number {
