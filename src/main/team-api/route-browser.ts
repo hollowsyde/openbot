@@ -58,10 +58,7 @@ import {
   BROWSER_TEACH_MAX_STEPS,
   BROWSER_TEACH_ROUTES,
 } from "@openbot/contracts/team-protocol/browser-teach-v1";
-import {
-  BROWSER_USER_AGENT_CAPABILITY,
-  BROWSER_USER_AGENT_ROUTES,
-} from "@openbot/contracts/team-protocol/browser-user-agent-v1";
+import { BROWSER_USER_AGENT_ROUTES } from "@openbot/contracts/team-protocol/browser-user-agent-v1";
 import {
   BROWSER_USER_CONTROL_CAPABILITY,
   BROWSER_USER_CONTROL_ROUTES,
@@ -301,8 +298,6 @@ export async function routeBrowser(
   }
 
   if (method === "POST" && url.pathname === BROWSER_USER_AGENT_ROUTES.set) {
-    if (!capabilities.has(BROWSER_USER_AGENT_CAPABILITY))
-      throw new HttpError(400, sourceText("error.backend.browserUserAgentUnsupported"));
     const body = await readJson(request);
     const userAgent = body.userAgent;
     if (userAgent !== null && !isBrowserUserAgent(userAgent)) throw new HttpError(400, "Invalid browser user agent.");

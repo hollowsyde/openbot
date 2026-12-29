@@ -15421,7 +15421,7 @@ try {
   }
 
   {
-    const v10 = { capabilities: [BROWSER_USER_AGENT_CAPABILITY], protocol: TEAM_PROTOCOL_V10 };
+    const v10 = { capabilities: [], protocol: TEAM_PROTOCOL_V10 };
     const tab = (id: string) => ({
       id,
       title: id,
@@ -15437,23 +15437,19 @@ try {
       call("POST", BROWSER_USER_AGENT_ROUTES.set, { token: bobToken, json, ...options });
     const compatibility = await call("GET", TEAM_API_ROUTES.compatibility, { protocol: TEAM_PROTOCOL_V10 });
     const older = await call("GET", TEAM_API_ROUTES.compatibility, { protocol: TEAM_PROTOCOL_V9 });
-    const unsupported = await setUserAgent(
-      { tabId: "tab-1", userAgent: iphone },
-      { capabilities: [], protocol: TEAM_PROTOCOL_V10 },
-    );
     const injected = await setUserAgent({ tabId: "tab-1", userAgent: "Mozilla/5.0\r\nX-Injected: 1" });
     const tooLong = await setUserAgent({ tabId: "tab-1", userAgent: "x".repeat(513) });
     const privateTab = await setUserAgent({ tabId: "tab-private", userAgent: iphone });
     check(
-      "the host advertises browser-user-agent on protocol 10 only, and refuses a client without it, a User-Agent with a line break or over 512 characters, and a private tab",
+      "the host advertises browser-user-agent on protocol 10 only, no client sends it, and the host refuses a User-Agent with a line break or over 512 characters, and a private tab",
       list(field(compatibility.body, "capabilities")).includes(BROWSER_USER_AGENT_CAPABILITY) &&
         !list(field(older.body, "capabilities")).includes(BROWSER_USER_AGENT_CAPABILITY) &&
-        errorIs(unsupported, 400, sourceText("error.backend.browserUserAgentUnsupported")) &&
+        !teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10).some((name) => name === BROWSER_USER_AGENT_CAPABILITY) &&
         injected.status === 400 &&
         tooLong.status === 400 &&
         errorIs(privateTab, 404, sourceText("error.backend.browserTabNotFound")) &&
         callsOf("setUserAgent").length === setsBefore,
-      [summary(unsupported), summary(injected), summary(tooLong), summary(privateTab)],
+      [summary(injected), summary(tooLong), summary(privateTab)],
     );
     const changed = await setUserAgent({ tabId: "tab-1", userAgent: iphone });
     const reset = await setUserAgent({ tabId: "tab-1", userAgent: null });
@@ -19962,8 +19958,9 @@ try {
         `${JSON.stringify({ current: current.body, without: without.body, older: older.body, decoded }, null, 2)}\n`,
       );
       check(
-        "a client with agent-channel-requests-v1 reads the open channel requests of an agent for the channels it sees, and its decoder keeps them",
-        hostCapabilities.includes(AGENT_CHANNEL_REQUESTS_CAPABILITY) &&
+        "the host does not send agent-channel-requests-v1, and a client with it reads the open channel requests of an agent for the channels it sees, and its decoder keeps them",
+        !hostCapabilities.some((name) => name === AGENT_CHANNEL_REQUESTS_CAPABILITY) &&
+        CLIENT_CAPABILITIES.some((name) => name === AGENT_CHANNEL_REQUESTS_CAPABILITY) &&
           current.status === 200 &&
           isDeepStrictEqual(field(current.body, "channelRequests"), [shown]) &&
           isQueueSnapshot(decoded) &&
